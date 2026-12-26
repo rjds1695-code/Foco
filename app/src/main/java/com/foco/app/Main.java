@@ -118,8 +118,8 @@ public class Main extends Activity {
             botao(tela, "Abrir Acessibilidade", AZUL, () ->
                 startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         }
-        botao(tela, "Apps para bloquear", CARTAO, () -> escolher("bloquear"));
-        if (Foco.dono(this)) botao(tela, "Apps para não desinstalar", CARTAO, () -> escolher("proteger"));
+        botao(tela, "Apps para bloquear de entrar", CARTAO, () -> escolher("bloquear"));
+        botao(tela, "Apps para não desinstalar", CARTAO, () -> escolher("proteger"));
         EditText tempo = campo("Tempo", InputType.TYPE_CLASS_NUMBER);
         Spinner un = new Spinner(this);
         un.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
@@ -165,23 +165,60 @@ public class Main extends Activity {
         });
     }
     void escolher(String chave) {
-        PackageManager pm = getPackageManager();
-        TreeMap<String, String> apps = new TreeMap<>();
-        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+        boolean proteger = "proteger".equals(chave);
+        String meuPkg = getPackageName();
+        android.content.pm.PackageManager pm = getPackageManager();
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+        i.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.TreeMap<String, String> apps = new java.util.TreeMap<>();
+        if (proteger) {
+            apps.put("Foco (travado)\n" + meuPkg, meuPkg);
+        }
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(i, 0)) {
             String pk = r.activityInfo.packageName;
-            if (!pk.equals(getPackageName()) && !pk.equals("com.android.settings"))
+            if (!pk.equals(meuPkg) && !pk.equals("com.android.settings")) {
                 apps.put(r.loadLabel(pm) + "\n" + pk, pk);
+            }
         }
         String[] nomes = apps.keySet().toArray(new String[0]);
-        Set<String> sel = Foco.lista(this, chave);
+        Set<String> sel = new java.util.HashSet<>(Foco.lista(this, chave));
+        if (proteger) {
+            sel.add(meuPkg);
+            sel.addAll(Foco.lista(this, "bloquear"));
+        }
         boolean[] marcados = new boolean[nomes.length];
-        for (int n = 0; n < nomes.length; n++) marcados[n] = sel.contains(apps.get(nomes[n]));
+        for (int n = 0; n < nomes.length; n++) {
+            marcados[n] = sel.contains(apps.get(nomes[n]));
+        }
+        String titulo = proteger ? "Apps para não desinstalar" : "Apps para bloquear de entrar";
+        String textoOk = proteger ? "Salvar" : "Próximo: não desinstalar";
         new AlertDialog.Builder(this)
+            .setTitle(titulo)
             .setMultiChoiceItems(nomes, marcados, (d, n, m) -> {
-                if (m) sel.add(apps.get(nomes[n])); else sel.remove(apps.get(nomes[n]));
+                String pk = apps.get(nomes[n]);
+                if (proteger && pk.equals(meuPkg)) {
+                    marcados[n] = true;
+                    ((AlertDialog) d).getListView().setItemChecked(n, true);
+                    sel.add(meuPkg);
+                    return;
+                }
+                if (m) sel.add(pk); else sel.remove(pk);
             })
-            .setPositiveButton("Salvar", (d, w) -> p().edit().putStringSet(chave, sel).apply())
+            .setPositiveButton(textoOk, (d, w) -> {
+                if (proteger) {
+                    sel.add(meuPkg);
+                    p().edit().putStringSet("proteger", new java.util.HashSet<>(sel)).apply();
+                } else {
+                    Set<String> prot = new java.util.HashSet<>(Foco.lista(this, "proteger"));
+                    prot.add(meuPkg);
+                    prot.addAll(sel);
+                    p().edit()
+                        .putStringSet("bloquear", new java.util.HashSet<>(sel))
+                        .putStringSet("proteger", prot)
+                        .apply();
+                    escolher("proteger");
+                }
+            })
             .setNegativeButton("Cancelar", null).show();
     }
 }
